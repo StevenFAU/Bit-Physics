@@ -59,8 +59,20 @@ showing velocity, pressure, vorticity, divergence, temperature), *Camera*.
 - **Combustion:** fuel advects and burns above ignition temperature, releasing heat and
   soot (Nguyen et al. 2002-style simplified model), with expansion as a divergence source
   in the pressure solve.
-- **Pressure:** MGPCG (shared with Wave Tank); Jacobi as the T1 fallback with a declared
-  residual.
+- **Pressure:** matrix-free UAAMG-PCG (after Sun et al. 2025). The solver is the shared
+  `PoissonSolver` (`web/gpu/src/poisson.ts`), also used by Wave Tank.
+  - **Ship a fixed K = 10** with no readback. Build the hierarchy once, and again only when
+    obstacles change (0.18 ms at 128³).
+  - **Measured** (spike, `docs/planning/rebuild-v2/poisson-solver-spike.md`, RX 6800 XT):
+
+    | Grid | Solve (ms) | Relative residual: closed box | Relative residual: obstacles |
+    |---|---|---|---|
+    | 128³ | 7.08 | 2e-6 | 6e-5 |
+    | 96³ | 2.87 | 6e-6 | 9e-5 |
+    | 64³ | 1.46 | 1.5e-6 | 6e-5 |
+
+  - **No Jacobi fallback.** At 64³, equal time buys about 220 Jacobi sweeps, which reach
+    only 1e-2; the shipped Jacobi-20 reaches 5e-2.
 - **Obstacles:** voxelised SDFs with no-slip/free-slip choice.
 
 ## The look
@@ -96,8 +108,12 @@ showing velocity, pressure, vorticity, divergence, temperature), *Camera*.
 
 ## Risks and open questions
 
-- 128³ MGPCG + MacCormack + volume render at 60 fps is ambitious on WebGPU; measure each
-  pass in M0 and allow the sim to run at 30 Hz with render interpolation.
+- The pressure solve alone is 7.08 ms at 128³ (K = 10). So T3 128³ runs the sim at 30 Hz
+  with render interpolation. A 60 Hz T3 needs 96³ (2.87 ms) or a smaller K.
+  - Smaller K: try K = 8 (5.77 ms) against the visual residual in M0.
+  - Not yet measured: warm starts from the previous pressure and the open (Dirichlet) top,
+    either of which may lower K; Chimney's 192×128×128; iGPUs; Firefox/wgpu.
+  - Measure MacCormack and the volume render in M0.
 - Self-shadowing quality vs cost: half-resolution light volume, updated every other frame.
 - Fire is easy to make ugly; art-direct with reference footage and keep emission subtle.
 
@@ -105,7 +121,7 @@ showing velocity, pressure, vorticity, divergence, temperature), *Camera*.
 
 | Milestone | Done when |
 |---|---|
-| M0 | 3D smoke (no fire) with `VolumeMarch` + shadow volume; MGPCG measured; gate decision made |
+| M0 | 3D smoke (no fire) with `VolumeMarch` + shadow volume; pressure on `PoissonSolver` (spike: GO, K = 10); gate decision made |
 | M1 | Campfire (combustion + blackbody), Wind, Emitter, Obstacle tools |
 | M2 | Dissipation Lab with energy plots; Slice view |
 | M3 | Chimney, Candle, Smoke Rings, flow-map advection (T3), posters/loops |
@@ -116,6 +132,7 @@ showing velocity, pressure, vorticity, divergence, temperature), *Camera*.
 - Fedkiw, Stam & Jensen 2001, *Visual simulation of smoke*, SIGGRAPH
 - Selle et al. 2008, *An unconditionally stable MacCormack method*, J. Sci. Comput. 35
 - Nguyen, Fedkiw & Jensen 2002, *Physically based modeling and animation of fire*, SIGGRAPH
+- Sun et al. 2025, *Leapfrog Flow Maps for Real-Time Fluid Simulation*, ACM TOG 44(4) (matrix-free UAAMG-PCG, section 5)
 - McAdams, Sifakis & Teran 2010, *A parallel multigrid Poisson solver*, SCA
 - Crane, Llamas & Tariq 2007, *Real-time simulation and rendering of 3D fluids*, GPU Gems 3 ch. 30 — [NVIDIA](https://developer.nvidia.com/gpugems/gpugems3/part-v-physics-simulation/chapter-30-real-time-simulation-and-rendering-3d-fluids)
 - *One-Step Flow Maps for Real-Time Fluid Simulation with Dynamic Boundaries* (Georgia Tech thesis, 2025) — [repository](https://repository.gatech.edu/entities/publication/d1cf0296-3425-438c-968e-2eaeabf3147f)
