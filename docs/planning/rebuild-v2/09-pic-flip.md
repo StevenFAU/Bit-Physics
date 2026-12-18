@@ -53,9 +53,17 @@ a wave gauge plots height vs time), *Camera* (orbit; ride a wave).
 
 - 3D MAC grid, particles carry velocity and the APIC affine matrix C; P2G with fixed-point
   atomics (the shipped deterministic transfer), G2P with PIC/FLIP blend or APIC.
-- **Pressure:** multigrid-preconditioned CG (MGPCG, McAdams et al. 2010) on the masked
-  free-surface domain — the shipped RBGS+SOR does not converge at the new grid sizes.
-  The multigrid code is shared with Plume.
+- **Pressure:** matrix-free UAAMG-PCG (unsmoothed-aggregation multigrid as the CG
+  preconditioner, after Sun et al. 2025) on the masked free-surface domain, with ghost-fluid
+  `1/θ` face weights. The solver is the shared `PoissonSolver` (`web/gpu/src/poisson.ts`),
+  also used by Plume.
+  - **Ship a fixed K = 12** with no readback, and rebuild the hierarchy every step.
+  - **Measured at 192×64×64** (spike, `docs/planning/rebuild-v2/poisson-solver-spike.md`):
+    2.29 ms solve + 0.22 ms build on an RX 6800 XT, relative residual about 6e-5 on a dam
+    break.
+  - **The shipped RBGS+SOR** (ω = 1.9, 40 iterations) leaves 0.89 on the same problem.
+  - **f32 bottoms out at 1–3e-5** on free surfaces (K = 13–14), so more iterations buy
+    nothing.
 - **Moving boundaries:** the paddle and placed objects as solid cells with prescribed
   velocity in the Poisson boundary conditions; dropped objects as one-way (scripted) or
   simple two-way rigid bodies (stretch).
@@ -102,8 +110,10 @@ a wave gauge plots height vs time), *Camera* (orbit; ride a wave).
 
 ## Risks and open questions
 
-- MGPCG on WebGPU (no global sync inside a dispatch) costs several dispatches per V-cycle;
-  measure iterations × dispatch overhead early (M0 spike, shared with Plume).
+- Pressure solve measured (spike above): a K = 12 solve is 466–531 dispatches.
+  - T1 is dispatch-bound: 1.12 ms at 96×32×32, about 2.4 µs per dispatch.
+  - Not yet measured: iGPUs, Firefox/wgpu, and convergence on the sim's own per-step θ.
+    Re-measure these in M0 with `web/tools/poisson-bench/`.
 - Narrow-band FLIP adds a level-set reinitialisation step and band maintenance; ship the
   dense-particle version first if the band slips.
 - Breaking waves need enough resolution near the crest; check the beach slope and paddle
@@ -113,7 +123,7 @@ a wave gauge plots height vs time), *Camera* (orbit; ride a wave).
 
 | Milestone | Done when |
 |---|---|
-| M0 | Shipped APIC kernels in the shell; MGPCG spike measured; gate ported |
+| M0 | Shipped APIC kernels in the shell; pressure on `PoissonSolver` (spike: GO, K = 12); gate ported |
 | M1 | The Flume (paddle, beach) with `LiquidSurface`; Ripple Tank dispersion gate |
 | M2 | Whitewater; scheme switch + split-screen; Spinning Bucket |
 | M3 | Narrow band; Harbour; Rogue Wave; posters/loops |
@@ -122,6 +132,7 @@ a wave gauge plots height vs time), *Camera* (orbit; ride a wave).
 
 - Zhu & Bridson 2005, *Animating sand as a fluid*, SIGGRAPH (PIC/FLIP for graphics)
 - Jiang et al. 2015, *The affine particle-in-cell method*, ACM TOG 34(4)
+- Sun et al. 2025, *Leapfrog Flow Maps for Real-Time Fluid Simulation*, ACM TOG 44(4) (matrix-free UAAMG-PCG, section 5)
 - McAdams, Sifakis & Teran 2010, *A parallel multigrid Poisson solver for fluids simulation on large grids*, SCA
 - Ferstl et al. 2016, *Narrow band FLIP for liquid simulations*, Computer Graphics Forum 35(2)
 - Ihmsen et al. 2012, *Unified spray, foam and air bubbles for particle-based fluids*, The Visual Computer 28
