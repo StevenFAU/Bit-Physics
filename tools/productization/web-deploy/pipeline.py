@@ -172,6 +172,7 @@ PAGES: dict[str, tuple[tuple[str, str], ...]] = {
     "curl-noise": (("v2/", "src/v2/main.ts"),),
     "boids-3d": (("v2/", "src/v2/main.ts"),),
     "sph-water": (("v2/", "src/v2/main.ts"),),
+    "pic-flip": (("v2/", "src/v2/main.ts"),),
 }
 
 # The root page's entry module, where it is not src/main.ts: a swapped sim's
