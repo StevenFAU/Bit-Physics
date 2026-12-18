@@ -22,6 +22,7 @@ import {
   weightMoments,
   type Observables,
 } from "./mirror.js";
+import { simAsset } from "./sim-root.js";
 
 export const GATE = {
   nx: V.gate_assets.params_as_run.nx as number,
@@ -76,7 +77,7 @@ export function gateSimConfig(rhoRest: number): SimConfig {
 let icCache: Float32Array | null = null;
 export async function fetchIC(): Promise<Float32Array> {
   if (icCache) return icCache;
-  const r = await fetch("./picflip-gate-ic.bin");
+  const r = await fetch(simAsset("picflip-gate-ic.bin"));
   if (!r.ok) throw new Error("picflip-gate-ic.bin fetch failed");
   const bytes = new Uint8Array(await r.arrayBuffer());
   const sha = await sha256hex(bytes);
@@ -91,7 +92,7 @@ export async function fetchIC(): Promise<Float32Array> {
 let refsCache: Float64Array | null = null;
 export async function fetchRefs(): Promise<Float64Array> {
   if (refsCache) return refsCache;
-  const r = await fetch("./picflip-gate-refs.bin");
+  const r = await fetch(simAsset("picflip-gate-refs.bin"));
   if (!r.ok) throw new Error("picflip-gate-refs.bin fetch failed");
   const bytes = new Uint8Array(await r.arrayBuffer());
   const sha = await sha256hex(bytes);

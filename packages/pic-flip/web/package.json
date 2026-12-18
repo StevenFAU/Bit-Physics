@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Stack-B WebGPU web build — PIC/FLIP/APIC free-surface fluid (verification-visible; APIC primary per Jiang 2015, masked free-surface Poisson, fixed-point-atomic P2G).",
+  "description": "Stack-B WebGPU web build \u2014 PIC/FLIP/APIC free-surface fluid: the v1 page (verification-visible; APIC primary per Jiang 2015, masked free-surface Poisson, fixed-point-atomic P2G) and the v2 Wave Tank page (Field Studies shell: the shipped APIC kernels in a flume, pressure by the shared UAAMG-PCG solver, F4 LiquidSurface), each with the capture-export hook.",
   "scripts": {
     "gen": "node gen-verification.mjs",
     "prebuild": "node gen-verification.mjs",
@@ -12,6 +12,13 @@
     "dev": "vite",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bp/gpu": "*",
+    "@bp/render": "*",
+    "@bp/runtime": "*",
+    "@bp/studio": "*",
+    "@bp/verify": "*"
   },
   "devDependencies": {
     "@webgpu/types": "0.1.70",
