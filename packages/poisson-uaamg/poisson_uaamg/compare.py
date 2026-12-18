@@ -105,9 +105,13 @@ def main() -> None:
     ap.add_argument("ref", type=Path)
     ap.add_argument("gpu", type=Path)
     ap.add_argument("cases", nargs="*")
-    ap.add_argument("--tag", default="")
+    ap.add_argument(
+        "--tag", default="", help="adapter tag of the GPU files, e.g. swiftshader"
+    )
     ap.add_argument("--out", type=Path)
     a = ap.parse_args()
+    if a.tag and not a.tag.startswith("."):
+        a.tag = "." + a.tag  # run.mjs writes <case>.swiftshader.gpu.json
     cases = a.cases or sorted(
         p.name[: -len(f"{a.tag}.gpu.json")] for p in a.gpu.glob(f"*{a.tag}.gpu.json")
     )
