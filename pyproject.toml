@@ -73,6 +73,9 @@ members = [
   # member. Registered at backend execution per
   # docs/sim-specs/lattice/lbm-multiphase/spec-ref.md § 10.
   "packages/lbm-multiphase",
+  # Rebuild v2: shared 3D pressure solver (matrix-free UAAMG-PCG) f64 reference for
+  # Wave Tank and Plume. Spike: docs/planning/rebuild-v2/poisson-solver-spike.md.
+  "packages/poisson-uaamg",
   # Common module — Stack D / Python (Taichi-backed sims). Registered
   # at sub-phase-taichi-integration per D2 row 2 ratification.
   "common/common-py",
