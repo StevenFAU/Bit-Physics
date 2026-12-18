@@ -32,6 +32,10 @@ section 5), matrix-free, f32, with a fixed iteration count and no readback in th
     nowhere near it.
   - **Free surfaces:** the floor is 0.8–3e-5 (relative true residual), reached at K = 12–14.
     Running Wave Tank past K = 13 buys nothing in f32.
+- **Re-measured on the running water in Wave Tank M0** (2026-12-18, "On the running liquid"
+  below). Warm-started K = 12 holds at T2 and T1. At T3 it leaves up to 2.1e-4 in the first
+  0.3 s of a dam break, so the page runs K = 15 there (2.64 ms a step). The solver is 6.5% of a
+  T3 step: the particle passes, not the pressure, decide Wave Tank's tiers.
 
 Timings are GPU timestamps (medians over 15 reps) on an AMD Radeon RX 6800 XT. The adapter
 string is `amd / rdna-2 / 0x73bf / AMD Radeon RX 6800 XT (RADV NAVI21)`, the browser
@@ -287,6 +291,88 @@ suite overlapped the box-64 run, so those timings may be high.
 - **Speed is 1000–2000× slower.** A machine without a WebGPU-capable GPU cannot run
   either sim; this was expected and needs no fallback beyond the no-WebGPU screen.
 
+## On the running liquid (Wave Tank M0)
+
+Measured 2026-12-18 in the Wave Tank page itself (`packages/pic-flip/web/src/v2/`, see
+`docs/planning/rebuild-v2/09-pic-flip.md`). The system is the shipped pic-flip operator on the node
+grid: cell types from the shipped labels, unit face weights, b = −dx²·rhs, where the shipped rhs is
+(ρ/Δt)·div u minus a density-drift term. The scene is the M0 dam break: a column of 0.28 × 0.55 of the
+flume's interior over a 0.1-deep pool, eight particles a cell. `Tank.measurePressure`
+(`packages/pic-flip/web/src/v2/model/tank.ts`) takes the system at a given step without advancing the
+run, solves it from zero ("cold") and from the previous step's pressure ("warm") for each K, applies
+the shipped gradient update, and reads the shipped divergence probe. The residual ‖b − Ax‖₂ / ‖b‖₂ is
+recomputed in f64 on the CPU from the f32 solution. The script is
+`window.__tank.tank.measurePressure([...])` in the page; the GPU's busy reading was 1–3% before each
+run (16% before T2's, which does not change convergence).
+
+**Relative residual at T3** (192×64×64, 1,186,254 particles, 156–163k fluid cells, dt = 3.47 ms):
+
+| t (s) | cold K 8 | cold 10 | cold 12 | cold 15 | warm K 8 | warm 10 | warm 12 | warm 15 | warm 20 | v1 SOR-40 (warm / cold) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0.02 | 4.6e-2 | 6.7e-3 | 1.5e-3 | 1.0e-4 | 1.0e-3 | 2.7e-4 | 8.0e-5 | 3.0e-5 | 2.8e-5 | 1.7e-2 / 1.19 |
+| 0.15 | 5.1e-2 | 7.4e-3 | 1.5e-3 | 1.4e-4 | 3.3e-3 | 8.0e-4 | 2.0e-4 | 4.8e-5 | 3.2e-5 | 4.5e-2 / 1.27 |
+| 0.30 | 2.9e-2 | 3.6e-3 | 9.1e-4 | 8.0e-5 | 4.0e-3 | 9.4e-4 | 2.1e-4 | 2.8e-5 | 2.0e-5 | 5.7e-2 / 0.83 |
+| 0.60 | 8.0e-3 | 1.4e-3 | 3.5e-4 | 2.8e-5 | 2.8e-3 | 5.8e-4 | 1.3e-4 | 1.7e-5 | 1.7e-5 | 5.5e-2 / 0.52 |
+| 1.0 | 3.4e-3 | 5.4e-4 | 7.4e-5 | 1.3e-5 | 6.4e-4 | 1.5e-4 | 2.1e-5 | 1.3e-5 | 1.3e-5 | 5.1e-2 / 0.19 |
+| 1.5 | 4.2e-3 | 7.3e-4 | 9.9e-5 | 2.0e-5 | 6.6e-4 | 1.3e-4 | 2.4e-5 | 1.9e-5 | 2.0e-5 | 1.2e-1 / 0.82 |
+| 2.5 | 2.5e-3 | 4.4e-4 | 6.6e-5 | 1.6e-5 | 3.4e-4 | 6.2e-5 | 1.7e-5 | 1.6e-5 | 1.6e-5 | 2.8e-2 / 0.39 |
+| 4.0 | 1.7e-3 | 2.9e-4 | 3.8e-5 | 1.4e-5 | 3.3e-4 | 5.4e-5 | 1.5e-5 | 1.4e-5 | 1.4e-5 | 3.3e-2 / 0.38 |
+
+**Worst warm-started residual over the same eight times, per tier:**
+
+| Tier | Grid | Particles | Fluid cells | warm K 10 | warm K 12 | warm K 15 | f32 floor (K 20) |
+|---|---|---|---|---|---|---|---|
+| T3 | 192×64×64 | 1,186,254 | 156–163k | 9.4e-4 | 2.1e-4 | 4.8e-5 | 1.3–3.2e-5 |
+| T2 | 128×48×48 | 415,896 | 56.6–58.5k | 1.4e-4 | 2.1e-5 | 1.7e-5 | 0.9–1.7e-5 |
+| T1 | 96×32×32 | 117,990 | 16.6–17.5k | 8.1e-5 | 1.6e-5 | 9.6e-6 | 0.5–1.0e-5 |
+
+- **Is K = 12 still right?** At T2 and T1, yes: warm K = 12 sits at the f32 floor for the whole run.
+  At T3 the moving free surface is harder than the synthetic dam break: K = 12 leaves 1.5–2.1e-4
+  through the first 0.3 s (the surge), and 1e-4 needs K = 14–15. K = 15 costs 2.64 ms a step
+  against 2.19 ms (GPU timestamps in the running page, below), so Wave Tank runs **K = 15 at T3**.
+  The synthetic dam break's 5.9e-5 at K = 12 underestimated the surge by about 3×.
+- **The gain from warm starts.** At K = 12, starting from the previous step's pressure lowers the
+  residual 19× in the first steps and 2.7–7× during the surge, and 2.5–4× later, where the floor
+  caps it. Measured in iterations, it is worth 2–3: warm K = 10 is about cold K = 12. Every M0 run
+  is warm-started. The v1 SOR columns are a reference only. They start from the multigrid's
+  previous pressure, not from SOR's own history, and SOR at ω = 1.9 from zero ends above 1.0: its
+  residual rises before it falls.
+- **Divergence after the projection.** The shipped rhs subtracts a density-drift term
+  (`drift_k` 0.05), which deliberately leaves divergence where particles bunch. With drift on, max
+  |div u| after the projection stays at 2–6 s⁻¹ for every K ≥ 6 from t ≈ 0.15 s on, the drift's own
+  target. With
+  drift switched off for the measurement only (the same states), at T3:
+
+  | t (s) | max \|div u\| before (s⁻¹) | cold K 12 | warm K 10 | warm K 12 | warm K 15 | v1 SOR-40 (warm) |
+  |---|---|---|---|---|---|---|
+  | 0.02 | 13.8 | 6.6e-3 | 6.7e-3 | 1.7e-3 | 2.2e-4 | 0.16 |
+  | 0.30 | 54.2 | 1.9e-2 | 3.7e-2 | 6.3e-3 | 5.9e-4 | 110 |
+  | 1.0 | 53.1 | 1.4e-3 | 6.1e-3 | 5.8e-4 | 9.4e-5 | 120 |
+  | 2.5 | 61.5 | 8.7e-4 | 1.8e-3 | 1.7e-4 | 9.5e-5 | 35 |
+
+  The floor is about 1e-4 s⁻¹. At dt = 3.47 ms, warm K = 12 lets the worst cell change volume by at
+  most 2.2e-5 a step. The "before" column is max |b| / (dx²·ρ/Δt), from the solver's own
+  right-hand side.
+
+**Frame time with particles, solver and rendering** (dam break, `?bench=1`, three frames in flight,
+1280×720, 10 s after a 2.5 s settle; GPU ms per step from timestamp queries; GPU busy 0–1% before
+each run):
+
+| Tier | P2G | Pressure | G2P | Push-apart (2 iterations) | Step | Surface | fps (p50 / p90 frame) |
+|---|---|---|---|---|---|---|---|
+| T3 192×64×64 | 8.54 | 2.19 (K 12) · 2.64 (K 15) | 2.92 | 19.86 | 33.5 ms | 0.89 | 8.3 (133 / 150 ms) |
+| T2 128×48×48 | 3.64 | 1.56 | 1.09 | 8.66 | 15.0 ms | 0.33 | 18.4 (50 / 67 ms) |
+| T1 96×32×32 | 0.49 | 1.14 | 0.18 | 2.98 | 4.8 ms | 0.14 | 60 (16.7 / 16.7 ms) |
+
+- The live solve matches the spike: 2.19 ms (spike 2.29 + 0.22 build) at T3, 1.56 ms (1.71 + 0.10)
+  at T2, 1.14 ms (1.12 + 0.07) at T1. The T1 row is timed with the clock asking for four steps a
+  frame. At T1's default of one step a frame, the GPU idles between frames and clocks down, and the
+  same passes read 1.33 / 2.94 / 0.40 / 5.60 ms (the warm-clock trap from the timing section). The
+  frame still holds 60 fps with 5.3 ms of GPU.
+- **The solver is not the bottleneck.** It is 6.5% of a T3 step and 10% of T2. Push-apart is
+  59% and P2G 25% (fixed-point atomics from unsorted particles). Wave Tank's tiers wait on the
+  particle passes; see `docs/planning/rebuild-v2/09-pic-flip.md` (risks).
+
 ## Recommended grids and iteration counts
 
 GPU time for the pressure solve alone, from the tables above. The rest of each sim's frame
@@ -294,7 +380,7 @@ GPU time for the pressure solve alone, from the tables above. The rest of each s
 
 | Sim | Tier | Grid | K | Solve + build (GPU ms) | Relative residual at K (canonical) | Fits |
 |---|---|---|---|---|---|---|
-| Wave Tank | T3 | 192×64×64 | 12 | 2.29 + 0.22 | 5.9e-5 (dam break), 9.2e-6 (sheets) | 60 fps: about 15% of a frame |
+| Wave Tank | T3 | 192×64×64 | 12 → **15** (M0) | 2.29 + 0.22; live 2.64 at K 15 | 5.9e-5 (dam break), 9.2e-6 (sheets); running surge 2.1e-4 at 12, 4.8e-5 at 15 | the solve, yes (about 15% of a frame); the particles, no (M0) |
 | Wave Tank | T2 | 128×48×48 | 12 | 1.71 + 0.10 | 1.2e-4 | 60 fps |
 | Wave Tank | T1 | 96×32×32 | 12 | 1.12 + 0.07 | 6.8e-5 | 30 fps (dispatch-bound; check on an iGPU) |
 | Plume | T3 | 128³ | 10 | 7.08 (build once) | 2.0e-6 (box), 6.2e-5 (obstacles) | sim at 30 Hz with render interpolation, as the plan allows |
@@ -325,12 +411,11 @@ GPU time for the pressure solve alone, from the tables above. The rest of each s
   - Safari: the foundation plan's browser matrix (`docs/planning/rebuild-v2/00-foundation.md`)
     applies; nothing here uses an optional feature beyond `timestamp-query`, and that only
     in the benchmark.
-- **Real sim right-hand sides.** The canonical problems are synthetic. A real Wave Tank
-  step builds θ from a particle level set every step, and Plume's divergence comes from
-  MacCormack advection plus buoyancy. Convergence on those should be re-measured in each
-  sim's M0 with the same benchmark (`web/tools/poisson-bench/`).
-- **Warm starts.** `encodeSolve(..., { warmStart: true })` starts from the previous
-  pressure. For smoke this could cut K, but it was not measured on a time series.
+- **Real sim right-hand sides.** Measured for Wave Tank in its M0 ("On the running liquid"
+  above), with unit face weights. Ghost-fluid θ weights from a particle level set are not
+  measured; nor is Plume's divergence from MacCormack advection plus buoyancy.
+- **Warm starts.** Measured for Wave Tank (worth 2–3 iterations at K = 12). For smoke this could
+  cut K, but it is not measured on a smoke time series.
 - **Open boundaries and moving solids.** Dirichlet tops for smoke are not measured. A
   paddle with prescribed velocity changes only the right-hand side, not the operator, so
   it is not expected to change convergence.
@@ -340,9 +425,9 @@ GPU time for the pressure solve alone, from the tables above. The rest of each s
 - **256³ baselines.** Single submits of 1000 Jacobi or SOR sweeps at 256³ lost the device
   (`VK_ERROR_DEVICE_LOST`), so box-256 ran with `--no-baselines`. Its solve itself runs
   cleanly. A sim never submits that much work at once.
-- **Frame-level budget.** Pressure is measured alone. Whether Wave Tank T3 holds 60 fps
-  with P2G/G2P, the surface and whitewater, or Plume T3 with MacCormack and the volume
-  march, is for each sim's M0.
+- **Frame-level budget.** Wave Tank's is measured in its M0 (above): the solve fits, and the
+  particle passes do not, at T3 and T2. Plume T3 with MacCormack and the volume march is for
+  Plume's M0.
 
 ## Reproducing
 

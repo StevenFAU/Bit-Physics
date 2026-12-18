@@ -1,7 +1,56 @@
 # 09 — Wave Tank (PIC / FLIP / APIC)
 
 > Part of [Rebuild v2](README.md). Replaces `packages/pic-flip/web`. Wave C.
-> Status: planning, v0.1, 2026-10-17. Unmeasured targets.
+> Status: planning, v0.1, 2026-10-17; M0 built 2026-12-18 (below). Elsewhere, targets are unmeasured.
+>
+> **Implementation status (2026-12-18): M0 built** as the `v2/` page of `packages/pic-flip/web`
+> (served at `/sims/pic-flip/v2/`, gated through `pipeline.py` `PAGES`; v1 unchanged). Dam Break and
+> Still Water in a 3:1:1 flume: the shipped APIC kernels in the Field Studies shell, the pressure on the
+> shared `PoissonSolver`, the water drawn by `LiquidSurface`, the Camera tool, Learn and Prove. No flume
+> art, paddle, beach or visitor tools yet (M1). Measured on the RX 6800 XT (snap Chromium 158, RADV),
+> with the GPU's busy reading at 0–3% before each run unless a line says otherwise.
+>
+> - **The gate, ported verbatim** (`packages/pic-flip/web/src/v2/proof/gate.ts`): v1's
+>   `captureCanonicalInner` (closed-form artifacts, still-pool and hydrostatic probes, the 60-step 12³
+>   APIC dam-break replay with Jacobi 600 from the committed IC, v1's manifest) on its own
+>   `createPicFlipGpu` instance. The gate's two `.bin` fetches now resolve through `src/sim-root.ts`, so
+>   both pages load them. `pipeline.py validate --sim pic-flip` passes on both pages, run twice: worst
+>   observable 13.8% of the picflip-observable rel 1e-2 budget (`momentum_x@50`), runs identical; the
+>   states and diagnostics of all four captures (v1 and v2, two runs each) hash the same.
+> - **The live tank runs the shipped kernels unchanged** (`picflip_core.wgsl`: P2G with fixed-point
+>   atomics, grid update, labels, the rhs with drift, the gradient update, extrapolation, G2P, CFL
+>   substeps, advection, push-apart) on tier-sized buffers (`src/v2/model/tank.ts`). Two things change
+>   outside the kernels. The pressure is `PoissonSolver` (labels as cell types, unit face weights,
+>   b = −dx²·rhs in a one-line bridge, the solution written into the shipped pressure buffer, warm-started
+>   from the last step, hierarchy rebuilt every step). Push-apart's cell lists come from `@bp/gpu`
+>   `CountingSort`, because the shipped Blelloch scan stops at 512² = 262,144 cells and T3 has 786,432.
+>   The grid is node-collocated as shipped, not MAC, and the faces carry unit weights, not ghost-fluid
+>   1/θ: both are M1 decisions. The recipe is v1's live one, with v1's ratio dx/dt = 4.5 m/s, so the
+>   speed cap is v1's 1.8 m/s.
+> - **The pressure solve on the running water** (dam break, residual recomputed in f64 on the CPU;
+>   tables in `docs/planning/rebuild-v2/poisson-solver-spike.md`). Warm-started K = 12 reaches the f32
+>   floor (≤ 2.1e-5 relative residual) at T2 and T1 for the whole run. At T3 it leaves 1.5–2.1e-4 in
+>   the first 0.3 s, then ≤ 2.4e-5. K = 15 holds ≤ 4.8e-5 at T3 for 0.45 ms more a step, so the page
+>   runs **K = 15 at T3, 12 at T2 and T1**. Starting from the last step's pressure is worth 2–3
+>   iterations (2.5–19× lower residual at K = 12). Max |div u| after the projection, drift off: 1.7e-4 to
+>   6.3e-3 s⁻¹ from 14–62 s⁻¹ before, at K = 12. v1's SOR-40 leaves 35–120 s⁻¹ once the water moves, and
+>   2–12% relative residual, on the same systems.
+> - **Frame time — the particles, not the solver, miss the budget.** Dam break, default speed, three
+>   frames in flight, 1280×720:
+>
+>   | Tier | Grid | Particles | P2G | Pressure | G2P | Push-apart | Step | Surface | fps (p50 frame) |
+>   |---|---|---|---|---|---|---|---|---|---|
+>   | T3 | 192×64×64 | 1,186,254 | 8.54 | 2.19 (K 12) / 2.64 (K 15) | 2.92 | 19.86 | 33.5 ms | 0.89 | 8.3 (133 ms) |
+>   | T2 | 128×48×48 | 415,896 | 3.64 | 1.56 | 1.09 | 8.66 | 15.0 ms | 0.33 | 18.4 (50 ms) |
+>   | T1 | 96×32×32 | 117,990 | 0.49 | 1.14 | 0.18 | 2.98 | 4.8 ms | 0.14 | 60 (16.7 ms) |
+>
+>   GPU ms per step from timestamp queries. T1's row is timed with the clock asking for four steps a
+>   frame: at its default one step a frame the GPU clocks down and the same passes read 2.1× slower
+>   (10.3 ms). The pressure solve is 6.5% of a T3 step; push-apart (two iterations) is 59%, P2G 25%.
+>   T3 and T2 run 3.6–3.7 steps a frame and fall behind the clock (0.11 and 0.30 model seconds a wall
+>   second against 0.4). The governor drops the render scale to 55% there, which does not help a
+>   frame that is all simulation. **None of the planned tiers is declared yet**: that waits for M1's
+>   particle work.
 
 ## Verdict on the prototype
 
@@ -57,7 +106,9 @@ a wave gauge plots height vs time), *Camera* (orbit; ride a wave).
   preconditioner, after Sun et al. 2025) on the masked free-surface domain, with ghost-fluid
   `1/θ` face weights. The solver is the shared `PoissonSolver` (`web/gpu/src/poisson.ts`),
   also used by Plume.
-  - **Ship a fixed K = 12** with no readback, and rebuild the hierarchy every step.
+  - **Ship a fixed K** with no readback, warm-started, and rebuild the hierarchy every step.
+    The spike chose K = 12; measured on the running water in M0, the page runs 15 at T3 and 12
+    at T2 and T1 (status above).
   - **Measured at 192×64×64** (spike, `docs/planning/rebuild-v2/poisson-solver-spike.md`):
     2.29 ms solve + 0.22 ms build on an RX 6800 XT, relative residual about 6e-5 on a dam
     break.
@@ -110,10 +161,17 @@ a wave gauge plots height vs time), *Camera* (orbit; ride a wave).
 
 ## Risks and open questions
 
-- Pressure solve measured (spike above): a K = 12 solve is 466–531 dispatches.
-  - T1 is dispatch-bound: 1.12 ms at 96×32×32, about 2.4 µs per dispatch.
-  - Not yet measured: iGPUs, Firefox/wgpu, and convergence on the sim's own per-step θ.
-    Re-measure these in M0 with `web/tools/poisson-bench/`.
+- Pressure solve measured (spike above, and on the running water in M0): a K = 12 solve is
+  466–531 dispatches.
+  - T1 is dispatch-bound: 1.14 ms at 96×32×32 in the live step, about 2.4 µs per dispatch.
+  - Not yet measured: iGPUs, Firefox/wgpu, and ghost-fluid θ weights (M0 runs unit weights).
+- **Particle passes dominate the frame** (M0): at T3, push-apart is 19.9 ms and P2G 8.5 ms of a
+  33.5 ms step. Before declaring tiers, M1 should measure:
+  - permuting the particles into cell order every few steps (CountingSort's `order` already exists;
+    Water in Hand's re-sort made its gathers 1.7× faster);
+  - one push-apart iteration a step, or one every few steps;
+  - fewer particles a cell;
+  - narrow-band FLIP, brought forward from M3 if T3 is to keep its grid.
 - Narrow-band FLIP adds a level-set reinitialisation step and band maintenance; ship the
   dense-particle version first if the band slips.
 - Breaking waves need enough resolution near the crest; check the beach slope and paddle
@@ -123,7 +181,7 @@ a wave gauge plots height vs time), *Camera* (orbit; ride a wave).
 
 | Milestone | Done when |
 |---|---|
-| M0 | Shipped APIC kernels in the shell; pressure on `PoissonSolver` (spike: GO, K = 12); gate ported |
+| M0 | Shipped APIC kernels in the shell; pressure on `PoissonSolver` (spike: GO, K = 12); gate ported — **built 2026-12-18** (status above) |
 | M1 | The Flume (paddle, beach) with `LiquidSurface`; Ripple Tank dispersion gate |
 | M2 | Whitewater; scheme switch + split-screen; Spinning Bucket |
 | M3 | Narrow band; Harbour; Rogue Wave; posters/loops |
